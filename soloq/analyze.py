@@ -6,7 +6,11 @@ the printed report), so you can dig further in a notebook or spreadsheet.
 
     python -m soloq.analyze
     python -m soloq.analyze --role jungle --since 2026-11-01
-    python -m soloq.analyze --account "Name#TAG" --champion Viego
+    python -m soloq.analyze --account "Account 2" --champion Viego
+
+Accounts are shown as "Account 1", "Account 2", ... (in the order they were
+first downloaded), so the report and its files can be shared. --show-names
+prints the real names for your own use.
 
 Win rates come with a 95% range: with 20 games, 60% could easily be anywhere
 from about 39% to 78%. Rows marked "few games" are mostly noise.
@@ -29,10 +33,15 @@ ROLE_ALIASES = {"TOP": "TOP", "JUNGLE": "JUNGLE", "JG": "JUNGLE", "MID": "MIDDLE
 
 # --- loading ----------------------------------------------------------------
 
-def load_games(store, accounts=None):
+def account_labels(store, show_names=False):
+    """Real account name -> the name used in the report."""
+    return {a: a if show_names else "Account %d" % i for i, a in enumerate(store, 1)}
+
+
+def load_games(store, labels, accounts=None):
     games, missing = [], 0
     for account, entry in store.items():
-        if accounts and account not in accounts:
+        if accounts and account not in accounts and labels[account] not in accounts:
             continue
         for match_id in entry.get("match_ids", []):
             match = storage.read_json(storage.match_path(match_id))
@@ -42,7 +51,7 @@ def load_games(store, accounts=None):
                 continue
             game = build_game(match, timeline, entry["puuid"])
             if game:
-                game["account"] = account
+                game["account"] = labels[account]
                 games.append(game)
     games.sort(key=lambda g: g["start_ms"])
     return games, missing
@@ -133,15 +142,16 @@ class Report:
 
 # --- sections ---------------------------------------------------------------
 
-def overview(r, games, store):
+def overview(r, games, store, labels):
     r.section("Overview", "%s to %s" % (games[0]["played"][:10], games[-1]["played"][:10]))
     r.winrate("All games", games)
     accounts = sorted({g["account"] for g in games})
     if len(accounts) > 1:
         for a in accounts:
             r.winrate(a, [g for g in games if g["account"] == a])
+    by_label = {label: store[name] for name, label in labels.items()}
     for a in accounts:
-        history = store.get(a, {}).get("rank_history") or []
+        history = by_label.get(a, {}).get("rank_history") or []
         if history:
             now = history[-1]
             text = "%s %s %d LP, season %d-%d" % (now["tier"], now["division"], now["lp"],
@@ -332,7 +342,7 @@ def wins_vs_losses(r, games):
             ("Kills", lambda g: g["me"]["kills"], 1),
             ("Deaths", lambda g: g["me"]["deaths"], 1),
             ("Solo kills", ch("soloKills"), 1),
-            ("Turret plates", ch("turretPlatesTaken"), 1),
+            ("Turret plates you helped take", ch("turretPlatesTaken"), 1),
             ("Max CS lead on lane opponent", ch("maxCsAdvantageOnLaneOpponent"), 0),
             ("Vision score per min", lambda g: g["me"]["vision_per_min"], 2),
             ("Control wards bought", lambda g: g["me"]["control_wards"], 1),
@@ -357,18 +367,22 @@ def teammates(r, games):
 
 def main():
     ap = argparse.ArgumentParser(description="Analyze downloaded solo queue games.")
-    ap.add_argument("--account", action="append", metavar="NAME#TAG", help="only these accounts")
+    ap.add_argument("--account", action="append", metavar="ACCOUNT",
+                    help='only these accounts: "Account 1" or Name#TAG')
     ap.add_argument("--role", help="top, jungle, mid, adc or support")
     ap.add_argument("--champion", help="only games on this champion")
     ap.add_argument("--since", metavar="YYYY-MM-DD", help="only games on or after this date")
     ap.add_argument("--min-games", type=int, default=10,
                     help="fewer games than this are flagged as noise (default 10)")
+    ap.add_argument("--show-names", action="store_true",
+                    help="show real account names instead of Account 1, 2, ...")
     args = ap.parse_args()
 
     store = storage.load_accounts()
     if not store:
         sys.exit("No downloaded games in %s. Run python -m soloq.fetch first." % config.RAW_DIR)
-    games, missing = load_games(store, args.account)
+    labels = account_labels(store, args.show_names)
+    games, missing = load_games(store, labels, args.account)
     if missing:
         print("%d games are listed but not fully downloaded; run fetch again to finish them." % missing)
     if args.role:
@@ -384,7 +398,7 @@ def main():
         sys.exit("No solo queue games match.")
 
     r = Report(args.min_games)
-    overview(r, games, store)
+    overview(r, games, store, labels)
     roles_and_champions(r, games)
     laning(r, games)
     versus_opponent(r, games)
@@ -396,7 +410,9 @@ def main():
     teammates(r, games)
     r.print()
 
-    filters = {k: v for k, v in vars(args).items() if v and k != "min_games"}
+    filters = {k: v for k, v in vars(args).items() if v and k not in ("min_games", "show_names")}
+    if args.account:  # never write real names to the output files unless asked to
+        filters["account"] = [labels.get(a, a) for a in args.account]
     storage.write_json(config.GAMES_FILE, {"filters": filters, "games": games})
     storage.write_json(config.REPORT_FILE, dict(r.as_dict(), filters=filters, games=len(games)),
                        compact=False)

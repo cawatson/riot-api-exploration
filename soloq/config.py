@@ -1,8 +1,11 @@
 """Settings shared by the fetch and analysis steps."""
 import os
 
-DEFAULT_ACCOUNTS = ["Riot Squish#Riot", "Enemy#XDD"]
-DEFAULT_PLATFORM = "na1"
+# Accounts are never written in the code. fetch takes them from --account, from
+# this environment variable ("Name#TAG,Other#TAG"), or from the accounts it has
+# already downloaded. A git-ignored .env file is a good place to set it.
+ACCOUNTS_ENV = "SOLOQ_ACCOUNTS"
+DEFAULT_PLATFORM = os.environ.get("SOLOQ_PLATFORM", "na1")
 SOLO_QUEUE = 420
 
 # Riot routes match and account data by region, and rank data by platform.
