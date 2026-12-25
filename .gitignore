@@ -1,0 +1,6 @@
+data/
+soloq_cache/
+soloq_report.json
+.env
+__pycache__/
+.venv/

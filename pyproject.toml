@@ -1,0 +1,7 @@
+[project]
+name = "riot-api-exploration"
+version = "0.1.0"
+description = "Download and analyze ranked solo queue games from the Riot API"
+readme = "README.md"
+requires-python = ">=3.8"
+dependencies = []
