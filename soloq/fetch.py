@@ -17,6 +17,7 @@ is only sent to Riot and is never written to disk. Safe to stop and rerun:
 finished downloads are kept, and games from earlier runs stay in your history,
 so running it every few days builds a longer record and a rank history.
 """
+
 import argparse
 import getpass
 import os
@@ -30,8 +31,10 @@ from .api import ApiError, NotFound, RiotApi
 def download(api, match_id):
     """Save the match and its timeline unless already saved. True if anything was new."""
     fetched = False
-    for path, get in ((storage.match_path(match_id), api.match),
-                      (storage.timeline_path(match_id), api.timeline)):
+    for path, get in (
+        (storage.match_path(match_id), api.match),
+        (storage.timeline_path(match_id), api.timeline),
+    ):
         if os.path.exists(path):
             continue
         try:
@@ -50,8 +53,13 @@ def rank_snapshot(api, puuid):
         return None
     if not entry:
         return None
-    return {"tier": entry["tier"], "division": entry["rank"], "lp": entry["leaguePoints"],
-            "wins": entry["wins"], "losses": entry["losses"]}
+    return {
+        "tier": entry["tier"],
+        "division": entry["rank"],
+        "lp": entry["leaguePoints"],
+        "wins": entry["wins"],
+        "losses": entry["losses"],
+    }
 
 
 def fetch_account(api, store, account, platform, games):
@@ -82,15 +90,18 @@ def fetch_account(api, store, account, platform, games):
     for i, match_id in enumerate(ids, 1):
         new += download(api, match_id)
         print("  %d/%d games" % (i, len(ids)), end="\r", flush=True)
-    print("  %d solo queue games listed, %d newly downloaded, %d in history"
-          % (len(ids), new, len(entry["match_ids"])))
+    print(
+        "  %d solo queue games listed, %d newly downloaded, %d in history"
+        % (len(ids), new, len(entry["match_ids"]))
+    )
     storage.save_accounts(store)
 
 
 def choose_accounts(args, store):
-    """(account, platform) pairs: --account, else SOLOQ_ACCOUNTS, else every account fetched before."""
-    named = args.account or [a.strip() for a in os.environ.get(config.ACCOUNTS_ENV, "").split(",")
-                             if a.strip()]
+    """(account, platform) pairs: --account, else SOLOQ_ACCOUNTS, else accounts fetched before."""
+    named = args.account or [
+        a.strip() for a in os.environ.get(config.ACCOUNTS_ENV, "").split(",") if a.strip()
+    ]
     platform = args.platform or config.DEFAULT_PLATFORM
     if named:
         return [(a, platform) for a in named]
@@ -100,21 +111,33 @@ def choose_accounts(args, store):
 def main():
     ap = argparse.ArgumentParser(description="Download ranked solo queue games.")
     ap.add_argument("--games", type=int, default=100, help="recent games per account (default 100)")
-    ap.add_argument("--account", action="append", metavar="NAME#TAG",
-                    help="repeatable; default: $%s, else accounts fetched before" % config.ACCOUNTS_ENV)
-    ap.add_argument("--platform", choices=sorted(config.PLATFORM_REGION),
-                    help="server (default $SOLOQ_PLATFORM or na1)")
+    ap.add_argument(
+        "--account",
+        action="append",
+        metavar="NAME#TAG",
+        help="repeatable; default: $%s, else accounts fetched before" % config.ACCOUNTS_ENV,
+    )
+    ap.add_argument(
+        "--platform",
+        choices=sorted(config.PLATFORM_REGION),
+        help="server (default $SOLOQ_PLATFORM or na1)",
+    )
     args = ap.parse_args()
     if args.games < 1:
         ap.error("--games must be at least 1")
-    if args.platform is None and os.environ.get("SOLOQ_PLATFORM") and \
-            config.DEFAULT_PLATFORM not in config.PLATFORM_REGION:
+    if (
+        args.platform is None
+        and os.environ.get("SOLOQ_PLATFORM")
+        and config.DEFAULT_PLATFORM not in config.PLATFORM_REGION
+    ):
         ap.error("SOLOQ_PLATFORM is not a known server: " + config.DEFAULT_PLATFORM)
     store = storage.load_accounts()
     accounts = choose_accounts(args, store)
     if not accounts:
-        ap.error('say which account to download: --account "Name#TAG" (or set %s). '
-                 "After the first run, fetch remembers it." % config.ACCOUNTS_ENV)
+        ap.error(
+            'say which account to download: --account "Name#TAG" (or set %s). '
+            "After the first run, fetch remembers it." % config.ACCOUNTS_ENV
+        )
     for a, _ in accounts:
         if "#" not in a:
             ap.error("write accounts as Name#TAG, got: " + a)

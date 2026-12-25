@@ -7,6 +7,7 @@ data/raw/timelines/<id>.json  match-v5 timeline response, unchanged
 fetch.py only writes here; analyze.py only reads here. Raw files contain other
 players' names, so data/ is git-ignored.
 """
+
 import json
 import os
 

@@ -1,4 +1,5 @@
 """A small Riot API client: rate limiting, retries and the few endpoints we use."""
+
 import json
 import time
 import urllib.error
@@ -79,8 +80,7 @@ class RiotApi:
         self.platform_host = "https://%s.api.riotgames.com" % platform
         self.region_host = "https://%s.api.riotgames.com" % region
         # account-v1 is not served from "sea"; any region can look up any account.
-        self.account_host = "https://%s.api.riotgames.com" % (
-            "asia" if region == "sea" else region)
+        self.account_host = "https://%s.api.riotgames.com" % ("asia" if region == "sea" else region)
         self.limiters = {}
 
     def get(self, url):
@@ -89,7 +89,8 @@ class RiotApi:
         for attempt in range(TRIES):
             limiter.wait()
             req = urllib.request.Request(
-                url, headers={"X-Riot-Token": self.key, "User-Agent": "soloq-export/2.0"})
+                url, headers={"X-Riot-Token": self.key, "User-Agent": "soloq-export/2.0"}
+            )
             try:
                 with urllib.request.urlopen(req, timeout=30) as resp:
                     limiter.update(resp.headers)
@@ -100,25 +101,31 @@ class RiotApi:
                 if e.code == 404:
                     raise NotFound(url)
                 if e.code in (401, 403):
-                    raise ApiError("Riot rejected the key (HTTP %d). Development keys "
-                                   "expire after 24 hours, so you may need a new one." % e.code)
+                    raise ApiError(
+                        "Riot rejected the key (HTTP %d). Development keys "
+                        "expire after 24 hours, so you may need a new one." % e.code
+                    )
                 if e.code == 429:
                     delay = int(e.headers.get("Retry-After") or 10) + 1
                     print("  rate limited, waiting %ds" % delay)
                     time.sleep(delay)
                 elif e.code >= 500:
-                    time.sleep(2 ** attempt)
+                    time.sleep(2**attempt)
                 else:
                     raise ApiError("Riot API error: HTTP %d on %s" % (e.code, url))
             except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
                 print("  network problem (%s), retrying" % e)
-                time.sleep(2 ** attempt)
-        raise ApiError("Gave up after %d tries. Run it again later; "
-                       "finished downloads are kept." % TRIES)
+                time.sleep(2**attempt)
+        raise ApiError(
+            "Gave up after %d tries. Run it again later; finished downloads are kept." % TRIES
+        )
 
     def puuid(self, name, tag):
-        return self.get(self.account_host + "/riot/account/v1/accounts/by-riot-id/%s/%s" % (
-            urllib.parse.quote(name, safe=""), urllib.parse.quote(tag, safe="")))["puuid"]
+        return self.get(
+            self.account_host
+            + "/riot/account/v1/accounts/by-riot-id/%s/%s"
+            % (urllib.parse.quote(name, safe=""), urllib.parse.quote(tag, safe=""))
+        )["puuid"]
 
     def solo_rank(self, puuid):
         entries = self.get(self.platform_host + "/lol/league/v4/entries/by-puuid/" + puuid)
@@ -129,8 +136,10 @@ class RiotApi:
         ids = []
         while len(ids) < wanted:
             count = min(100, wanted - len(ids))
-            page = self.get(self.region_host + "/lol/match/v5/matches/by-puuid/%s/ids"
-                            "?queue=%d&start=%d&count=%d" % (puuid, SOLO_QUEUE, len(ids), count))
+            page = self.get(
+                self.region_host + "/lol/match/v5/matches/by-puuid/%s/ids"
+                "?queue=%d&start=%d&count=%d" % (puuid, SOLO_QUEUE, len(ids), count)
+            )
             ids += page
             if len(page) < count:
                 break
