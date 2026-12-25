@@ -3,9 +3,14 @@
 This is the only part that talks to Riot. It saves the API's responses under
 data/raw/ without interpreting them. Afterwards run: python -m soloq.analyze
 
-    python -m soloq.fetch                     last 100 games on each account
-    python -m soloq.fetch --games 300         go further back
-    python -m soloq.fetch --account "Name#TAG" --platform euw1
+    python -m soloq.fetch --account "Name#TAG"              first run
+    python -m soloq.fetch --account "A#TAG" --account "B#TAG" --platform euw1
+    python -m soloq.fetch                                   refresh every account fetched before
+    python -m soloq.fetch --games 300                       go further back
+
+Instead of --account you can set SOLOQ_ACCOUNTS="Name#TAG,Other#TAG" (and
+SOLOQ_PLATFORM), for example in a git-ignored .env file used with
+`uv run --env-file .env python -m soloq.fetch`.
 
 It asks for your API key (typing is hidden) unless RIOT_API_KEY is set. The key
 is only sent to Riot and is never written to disk. Safe to stop and rerun:
@@ -82,28 +87,46 @@ def fetch_account(api, store, account, platform, games):
     storage.save_accounts(store)
 
 
+def choose_accounts(args, store):
+    """(account, platform) pairs: --account, else SOLOQ_ACCOUNTS, else every account fetched before."""
+    named = args.account or [a.strip() for a in os.environ.get(config.ACCOUNTS_ENV, "").split(",")
+                             if a.strip()]
+    platform = args.platform or config.DEFAULT_PLATFORM
+    if named:
+        return [(a, platform) for a in named]
+    return [(a, args.platform or e.get("platform", platform)) for a, e in store.items()]
+
+
 def main():
     ap = argparse.ArgumentParser(description="Download ranked solo queue games.")
     ap.add_argument("--games", type=int, default=100, help="recent games per account (default 100)")
-    ap.add_argument("--account", action="append", metavar="NAME#TAG")
-    ap.add_argument("--platform", default=config.DEFAULT_PLATFORM,
-                    choices=sorted(config.PLATFORM_REGION), help="server (default na1)")
+    ap.add_argument("--account", action="append", metavar="NAME#TAG",
+                    help="repeatable; default: $%s, else accounts fetched before" % config.ACCOUNTS_ENV)
+    ap.add_argument("--platform", choices=sorted(config.PLATFORM_REGION),
+                    help="server (default $SOLOQ_PLATFORM or na1)")
     args = ap.parse_args()
     if args.games < 1:
         ap.error("--games must be at least 1")
-    accounts = args.account or config.DEFAULT_ACCOUNTS
-    for a in accounts:
+    if args.platform is None and os.environ.get("SOLOQ_PLATFORM") and \
+            config.DEFAULT_PLATFORM not in config.PLATFORM_REGION:
+        ap.error("SOLOQ_PLATFORM is not a known server: " + config.DEFAULT_PLATFORM)
+    store = storage.load_accounts()
+    accounts = choose_accounts(args, store)
+    if not accounts:
+        ap.error('say which account to download: --account "Name#TAG" (or set %s). '
+                 "After the first run, fetch remembers it." % config.ACCOUNTS_ENV)
+    for a, _ in accounts:
         if "#" not in a:
             ap.error("write accounts as Name#TAG, got: " + a)
 
     key = (os.environ.get("RIOT_API_KEY") or getpass.getpass("Riot API key (hidden): ")).strip()
     if not key:
         sys.exit("No key given.")
-    api = RiotApi(key, args.platform)
-    store = storage.load_accounts()
+    apis = {}
     try:
-        for account in accounts:
-            fetch_account(api, store, account, args.platform, args.games)
+        for account, platform in accounts:
+            api = apis.setdefault(platform, RiotApi(key, platform))
+            fetch_account(api, store, account, platform, args.games)
     except ApiError as e:
         sys.exit(str(e))
     print("\nRaw data is in %s. Next: python -m soloq.analyze" % os.path.abspath(config.RAW_DIR))
